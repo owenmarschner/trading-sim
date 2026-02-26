@@ -1,0 +1,164 @@
+Modify the existing trading simulator (FastAPI backend + React/TS frontend + WebSockets) with the following new functionality. Implement this as a clean extension of the current codebase, not a rewrite.
+
+GOALS
+Add an “Automatic mode” and a clock-driven event cycle that moves driver product A every minute (aligned to server clock), with delayed correlated movement for B and C. Movements should be “natural” (walk in ticks, with orderbook liquidity pulling/pushing level-by-level) and there must be no phantom trades (only user trades). Add news every other minute that hints direction and magnitude for the upcoming A move. Display/adjust betas in UI (mover only), add reset button, add shared live countdown clock.
+
+CONSTRAINTS / EXISTING
+- 3 products: A (driver), B, C
+- Discrete tick size, fixed depth D
+- Spread: best bid = mid-1, best ask = mid+1
+- Liquidity depletion by user trades already exists (keep it)
+- Refill back to baseline already exists (keep it)
+- Server authoritative state + broadcast snapshots
+- Sessions: mover, trader, spectators
+
+NEW BEHAVIOR (HIGH LEVEL)
+1) Automatic mode toggle (server state)
+- Toggleable mid-session by mover only.
+- When automatic mode is ON, mover cannot manually move A (UI disabled + backend rejects move_driver).
+- Automatic mode produces A moves every minute aligned to server clock (e.g., at each minute boundary).
+- Manual moves of A (when auto is OFF) must trigger the SAME “natural walk” behavior and delayed B/C follow mechanics.
+
+2) Clock alignment and alternating cycle
+- Events are aligned to a shared SERVER clock (not client).
+- Use a repeating 2-minute cycle:
+  - Minute type 1 (news minute): show NEWS 20 seconds before the next move, and then A moves at the minute boundary using the hinted direction+magnitude.
+  - Minute type 2 (silent minute): no news; A moves unannounced at the minute boundary with random direction+magnitude.
+- Alternate forever: news minute, silent minute, news minute, silent minute, ...
+- The UI must show a countdown and label: “Next: News in 00:SS” or “Next: Move in 00:SS” and also show when the actual move will occur.
+
+3) A move distribution and independence
+- Each minute’s move is independent of past moves.
+- Direction is 50/50 up/down.
+- Magnitude is integer ticks uniformly sampled from [2, 10].
+- No mean reversion, no drift, no trends.
+
+4) Correlated books with delays (A leads)
+- B and C follow A’s move with fixed linear betas (Option 1):
+  - dB_ticks = round(betaBA * dA_ticks)
+  - dC_ticks = round(betaCA * dA_ticks)
+- B’s response starts after a delay of 10–15 seconds (pick easiest: fixed 12s OR random in [10,15]; acceptable either way).
+- C’s response starts after a delay of 20–30 seconds (fixed 25s OR random in [20,30]; acceptable either way).
+- Important: These delayed responses apply BOTH for automatic moves and manual mover-initiated moves.
+
+5) “Natural” movement without phantom trades
+We want the mid to “walk” rather than jump:
+- An A move of N ticks should be executed as N discrete 1-tick steps over a short duration (e.g., 250–600ms per tick step), so total move is a few seconds, not instant.
+- During an upward move:
+  - The best ask (top level offers) should “pull” first (size decreases toward 0) before the mid increments.
+  - Then the next ask level pulls as the move continues, etc.
+  - Bids should “fill levels as it moves up” meaning liquidity behind (bid side below) should replenish toward baseline as price moves upward (do NOT create any trades; just adjust displayed sizes).
+- During a downward move:
+  - Mirror behavior: bids pull first (top bid levels decrease toward 0) before mid decrements; asks behind replenish.
+- This is purely a book-shaping animation/state evolution, not a trade print. The trade blotter must only show user trades.
+- Implementation approach (acceptable MVP):
+  - For each 1-tick step:
+    - On the side the price is moving into (up: asks, down: bids), reduce the nearest-to-mid level size by some fraction until near 0.
+    - Then update midTick by ±1.
+    - Then trigger baseline refill logic behind the move direction (up: bids; down: asks) to keep the ladder populated.
+  - Ensure sizes never go negative and never exceed baseline except via existing refill rules (cap at baseline).
+  - Keep it visually “natural” (level-by-level) rather than instant redraw.
+
+6) News system
+- Every “news minute”, publish a news item 20 seconds before the move.
+- News must hint BOTH direction and magnitude range for the upcoming A move.
+  - Example formats:
+    - “Company A missed earnings. Expect A down 6–9 ticks.”
+    - “Positive guidance surprise. Expect A up 3–5 ticks.”
+- Use a FINITE list of headlines that rotate without repeats until exhausted, then restart from the beginning (cycle).
+- Server chooses the news item and stores it in session state with fields:
+  - headline text
+  - directionHint ("UP"/"DOWN")
+  - magnitudeMin, magnitudeMax (within [2,10])
+  - publishTime, moveTime
+- When the move happens in a news minute, the realized move direction must match the hint direction, and magnitude must be sampled uniformly from [magnitudeMin, magnitudeMax].
+
+7) Betas displayed and adjustable
+- Display betaBA and betaCA on the UI at all times.
+- MOVER ONLY can adjust them via inputs (e.g., number inputs with step 0.1).
+- Changing betas applies only to FUTURE moves (including future delayed reactions), not already scheduled/in-flight delayed responses.
+- Server validates and broadcasts updated betas to all clients.
+
+8) Reset button
+- Add a Reset Simulation button (mover only).
+- Reset must:
+  - reset midTicks to initial values
+  - reset book sizes to baseline
+  - clear all trades, positions, PnL
+  - clear current news banner
+  - cancel all pending scheduled tasks (A walk steps, delayed B/C follow tasks, news timers)
+  - reset the 2-minute cycle alignment (restart schedule from next minute boundary)
+- Broadcast fresh snapshot.
+
+9) Shared live clock / countdown (server time)
+- Server should include in snapshot:
+  - serverTime (unix ms)
+  - nextEventType ("NEWS" or "MOVE")
+  - nextEventTime (unix ms)
+  - nextMoveTime (unix ms)
+  - cycleMinuteType ("NEWS_MINUTE" or "SILENT_MINUTE")
+- Frontend shows a live countdown that ticks every second, based on serverTime + client clock offset estimation.
+  - Implement a simple offset: offset = serverTime - Date.now() on each snapshot; use latest offset.
+
+BACKEND IMPLEMENTATION DETAILS (FastAPI)
+- Add scheduler tasks per session using asyncio.
+- Use per-session asyncio.Lock to serialize state updates.
+- Use a task registry per session:
+  - store asyncio.Task references for:
+    - periodic snapshot sender
+    - minute-boundary scheduler
+    - current A-walk task
+    - delayed B-follow task
+    - delayed C-follow task
+    - news publish timer task
+- When resetting or toggling auto, cancel appropriate tasks safely (handle CancelledError).
+- Ensure manual move requests (when auto off) call the SAME move pipeline:
+  start_driver_move(dA_ticks, source="manual"|"auto", apply_delays=True)
+- Ensure B/C follow uses the same “natural walk” pipeline, but starts after delays.
+
+FRONTEND IMPLEMENTATION DETAILS (React/TS)
+- Add top bar widgets:
+  - Betas display + mover-only editable inputs
+  - Automatic mode toggle (mover only)
+  - Reset button (mover only)
+  - Live countdown label/timer
+- Add News banner area:
+  - shows current news text when published
+  - fades or persists until the move occurs (choose easiest: persist until move time then clear)
+- Disable mover’s manual move controls when auto ON.
+- Disable trader’s trade clicks? No—trader can always trade.
+
+PROTOCOL CHANGES (WebSocket messages)
+Client->Server:
+- { "type": "toggle_auto", "enabled": true|false }
+- { "type": "set_betas", "betaBA": number, "betaCA": number }
+- { "type": "reset" }
+Existing:
+- join, set_click_qty, move_driver, trade
+
+Server->Client snapshot.state: add fields:
+- autoModeEnabled
+- betas: { betaBA, betaCA }
+- news: null or { text, directionHint, magnitudeMin, magnitudeMax, publishTime, moveTime }
+- clock: { serverTimeMs, nextEventType, nextEventTimeMs, nextMoveTimeMs, cycleMinuteType }
+- scheduled: optionally include human-readable info for UI debugging
+
+CORRECTNESS CHECKLIST
+- A moves at minute boundaries only (aligned to server clock) when auto ON.
+- Alternating cycle works and is stable across reconnects.
+- News appears exactly 20 seconds before the move on news minutes.
+- Manual A moves trigger B and C delayed natural moves.
+- No trades are generated by auto movement; only user trades in blotter.
+- Betas changes affect only future moves.
+- Reset cancels all pending tasks and restarts schedule cleanly.
+- UI countdown uses server time offset so both users see same schedule.
+
+DELIVERABLES
+- Provide code changes in backend and frontend.
+- Update README with:
+  - how to run locally
+  - how to use auto mode
+  - how to join as mover/trader
+  - how the timing cycle works
+  - note on server-authoritative clock
+Implement now.

@@ -1,0 +1,288 @@
+:root {
+  color-scheme: light;
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+  background: #f5f8fc;
+  color: #12212f;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: radial-gradient(circle at top right, #dbe6f5, #f5f8fc 45%);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100vh;
+  padding: 12px;
+}
+
+.status-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  border: 1px solid #d5deea;
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.status.connected {
+  color: #0c7b2f;
+}
+
+.status.connecting {
+  color: #8a5e00;
+}
+
+.status.disconnected {
+  color: #9b0f0f;
+}
+
+.tab-bar {
+  display: flex;
+  gap: 8px;
+}
+
+.tab-bar button {
+  min-width: 120px;
+}
+
+.tab-active {
+  background: #dcecff;
+  border-color: #7aa0d1;
+  font-weight: 600;
+}
+
+.controls,
+.books-grid,
+.lower-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.controls {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.books-grid {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.lower-grid {
+  grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+}
+
+.card {
+  border: 1px solid #d5deea;
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 10px;
+}
+
+h2,
+h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.button-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+button {
+  border: 1px solid #98a9bc;
+  border-radius: 6px;
+  background: #f4f8fd;
+  padding: 8px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.inline-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.beta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.beta-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+.beta-grid input {
+  border: 1px solid #98a9bc;
+  border-radius: 6px;
+  padding: 6px;
+}
+
+.qty-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qty-input-row input {
+  width: 96px;
+  border: 1px solid #98a9bc;
+  border-radius: 6px;
+  padding: 6px;
+}
+
+.qty-input-row select {
+  border: 1px solid #98a9bc;
+  border-radius: 6px;
+  padding: 6px;
+}
+
+.trading-session-controls {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.session-live {
+  border: 1px solid #d5deea;
+  border-radius: 6px;
+  padding: 8px;
+  background: #f7fbff;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.users-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mono {
+  font-family: "IBM Plex Mono", "Consolas", monospace;
+}
+
+.ladder,
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ladder-scroll {
+  max-height: 630px;
+  overflow-y: auto;
+  border: 1px solid #dde5f0;
+  border-radius: 6px;
+}
+
+.ladder th,
+.ladder td,
+.data-table th,
+.data-table td {
+  border: 1px solid #dde5f0;
+  padding: 4px 6px;
+  text-align: right;
+}
+
+.ladder th,
+.data-table th {
+  background: #ecf2f9;
+  font-size: 0.83rem;
+}
+
+.ladder th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.price-col {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.book-btn {
+  width: 100%;
+  text-align: right;
+  border: 1px solid transparent;
+}
+
+.book-btn.bid {
+  background: #ffeaea;
+  border-color: #efcccc;
+}
+
+.book-btn.ask {
+  background: #e9f6ec;
+  border-color: #c8e5cf;
+}
+
+.hint-text {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+  color: #4a5f74;
+}
+
+.empty-cell {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+}
+
+.news-banner {
+  border: 1px solid #d9cb8f;
+  border-radius: 8px;
+  padding: 10px;
+  background: #fff8db;
+  color: #5b4a11;
+}
+
+.howto-card p {
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+
+.error-banner {
+  border: 1px solid #efc4c4;
+  border-radius: 8px;
+  padding: 8px;
+  color: #8f1111;
+  background: #fff1f1;
+}
+
+.limit-breach {
+  background: #fff1d5;
+}
+
+@media (max-width: 640px) {
+  .page {
+    padding: 8px;
+  }
+
+  .lower-grid {
+    grid-template-columns: 1fr;
+  }
+}

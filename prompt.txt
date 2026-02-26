@@ -1,0 +1,125 @@
+You are building a remote multiplayer trading simulator with 3 correlated products and interactive order books.
+
+TECH STACK
+- Backend: Python 3.11+, FastAPI, WebSockets (FastAPI WebSocket endpoint), Uvicorn
+- Frontend: React + TypeScript (Vite), plain CSS (or Tailwind if you prefer), no heavy UI libraries required
+- Transport: JSON messages over WebSockets
+- Deployment-ready: backend must bind to 0.0.0.0 and use PORT from env; frontend must read WS URL from env
+
+REPO STRUCTURE (monorepo)
+/
+  backend/
+  frontend/
+  README.md
+
+FUNCTIONAL REQUIREMENTS
+1) Remote multiplayer over the internet with sessions.
+   - Users join a session via sessionId in URL: /?session=ABC123&role=mover or /?session=ABC123&role=trader
+   - If role not provided, first join becomes mover, second becomes trader (store in session state)
+   - Any additional connections become spectators (read-only)
+
+2) Three products: A (driver), B, C.
+   - Discrete tick size and fixed depth D (default D=10)
+   - Mid tick integer per product
+   - Spread is 2 ticks total: best bid = mid-1, best ask = mid+1
+   - Order book ladder per product displayed as a column: bid sizes (left), price (middle), ask sizes (right)
+   - Each ladder shows D levels on each side
+
+3) Correlation / coupling
+   - Only driver product A can be moved by the mover
+   - When mover shifts A by deltaTicks, shift B by round(betaBA * deltaTicks) and C by round(betaCA * deltaTicks)
+   - Betas are fixed constants configurable in backend settings (e.g., betaBA=+0.8, betaCA=-0.4)
+
+4) Interactions
+   - Mover can click buttons (or hotkeys) to move A up/down by 1 tick and by 5 ticks
+   - Trader can click on bid size cell to SELL instantly at that bid level price
+   - Trader can click on ask size cell to BUY instantly at that ask level price
+   - Trader sets click quantity via numeric input (default 10)
+   - Trades fill instantly; quantity filled = min(clickQty, availableSizeAtLevel)
+   - Liquidity is depleted by trades: reduce size at that clicked level by filled qty
+
+5) Liquidity refill (to keep gameplay alive)
+   - Maintain baseline sizes for each level (e.g., decreasing with distance from mid)
+   - When a level size is reduced, schedule a refill back toward baseline after a short delay (e.g., 600ms)
+   - Refill should not exceed baseline size
+
+6) Positions & PnL (per trader)
+   - Track position per product (signed)
+   - Track avg entry price per product using average-cost method
+   - Track realized PnL per product
+   - Unrealized PnL is marked to midspot where mid = (bestBid + bestAsk)/2
+   - Display in a positions table: product, pos, avgPrice, mid, unrealized, realized, total
+   - Display a text “limit” per product (display-only, not enforced), and highlight if abs(pos) exceeds limit
+
+7) Trade blotter
+   - Table shows timestamp, product, side, price, qty
+
+8) State synchronization
+   - Server is authoritative
+   - On connect, server sends a full snapshot
+   - After every action (move/trade/refill), broadcast updated snapshot to all clients in the session
+   - Also send a periodic snapshot every 1 second for safety
+
+WEBSOCKET PROTOCOL
+Client -> Server messages (JSON):
+- { "type": "join", "sessionId": "...", "name": "...", "role": "mover"|"trader"|"auto" }
+- { "type": "set_click_qty", "qty": number }
+- { "type": "move_driver", "deltaTicks": number }  // only allowed for mover
+- { "type": "trade", "product": "A"|"B"|"C", "side": "BUY"|"SELL", "levelIndex": number, "qty": number } // only trader
+
+Server -> Client:
+- { "type": "snapshot", "state": { ... } }
+- { "type": "error", "message": "..." }
+
+STATE SHAPE (snapshot.state)
+Include:
+- sessionId, roles mapping, connected users
+- products: for each product:
+    - symbol, tickSize, depth, midTick, betaToDriver (for B,C)
+    - bids: array of { levelIndex, price, size }
+    - asks: array of { levelIndex, price, size }
+    - bestBid, bestAsk, mid
+- traderState:
+    - clickQty
+    - positions: per product { pos, avgPrice, realized, unrealized, total, limit }
+- trades: array of last 100 trades
+
+BACKEND IMPLEMENTATION DETAILS
+- Use FastAPI with:
+  - GET /health
+  - POST /session/create returns new sessionId and optional role links
+  - WebSocket /ws endpoint
+- Keep sessions in memory (dict). This is fine for MVP.
+- Use asyncio locks per session to avoid race conditions.
+- Implement refill using asyncio.create_task + asyncio.sleep for each depleted level.
+- Broadcast to all websockets connected to a session.
+- Handle disconnect cleanly.
+
+FRONTEND IMPLEMENTATION DETAILS
+- Vite React TS app
+- Read WS URL from VITE_WS_URL (e.g., ws://localhost:8000/ws)
+- Connect to websocket, send join message using session query param
+- Render 3 columns for order books (A, B, C)
+- Role-based UI:
+   - mover sees move buttons enabled and trade clicks disabled
+   - trader sees trade clicks enabled and move buttons disabled
+- Clicking bid/ask cells sends trade message (with levelIndex and current clickQty)
+- Use minimal, clean styling: columns aligned, monospace for ladder numbers
+- Show connection status and last error message
+
+DELIVERABLES
+- Full code for backend and frontend
+- README with exact setup instructions for local dev and for deploying backend + frontend
+- Provide commands:
+  - backend: python -m venv .venv; pip install -r requirements.txt; uvicorn main:app --reload
+  - frontend: npm install; npm run dev
+- Ensure CORS and websocket are configured for local dev
+
+QUALITY
+- Be careful with off-by-one ticks: best bid is mid-1, best ask is mid+1
+- Use integer ticks internally; prices are derived
+- Ensure average-cost realized PnL is correct for reduce and flip cases
+- Ensure depleted liquidity cannot go negative
+- Keep snapshots small; send only what is needed to render
+
+Build the project now.
